@@ -16,15 +16,30 @@ export function AuthModal() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [activeAction, setActiveAction] = useState<'google' | 'email' | null>(null);
+  const [googleError, setGoogleError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const submitting = activeAction !== null;
 
   useEffect(() => {
     if (authModalOpen) {
-      setError(null);
-      setSubmitting(false);
+      setGoogleError(null);
+      setFormError(null);
+      setActiveAction(null);
     }
   }, [authModalOpen, authModalMode]);
+
+  useEffect(() => {
+    if (!authModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeAuthModal();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [authModalOpen, closeAuthModal]);
 
   if (!authModalOpen) return null;
 
@@ -32,17 +47,22 @@ export function AuthModal() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
+    setFormError(null);
+    setGoogleError(null);
     const trimmedEmail = email.trim();
-    if (!trimmedEmail || password.length < 6) {
-      setError('Enter a valid email and a password of at least 6 characters.');
-      return;
-    }
     if (isSignup && name.trim().length < 2) {
-      setError('Please enter your name.');
+      setFormError('Please enter your full name (at least 2 characters).');
       return;
     }
-    setSubmitting(true);
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setFormError('Please enter a valid email address.');
+      return;
+    }
+    if (password.length < 6) {
+      setFormError('Enter a password of at least 6 characters.');
+      return;
+    }
+    setActiveAction('email');
     try {
       if (isSignup) {
         await signUpWithEmail(name, trimmedEmail, password);
@@ -51,32 +71,38 @@ export function AuthModal() {
       }
       setPassword('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to complete sign-in.');
+      setFormError(err instanceof Error ? err.message : 'Unable to complete sign-in.');
     } finally {
-      setSubmitting(false);
+      setActiveAction(null);
     }
   };
 
   const handleGoogle = async () => {
-    setError(null);
-    setSubmitting(true);
+    setGoogleError(null);
+    setFormError(null);
+    setActiveAction('google');
     try {
       await signInWithGoogle();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to sign in with Google.');
+      setGoogleError(err instanceof Error ? err.message : 'Unable to sign in with Google.');
     } finally {
-      setSubmitting(false);
+      setActiveAction(null);
     }
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-[2000] bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          closeAuthModal();
+        }
+      }}
     >
-      <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-xl p-6 sm:p-7 space-y-5 relative">
+      <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-xl p-6 sm:p-7 space-y-5 relative max-h-[92vh] overflow-y-auto">
         <button
           type="button"
           onClick={closeAuthModal}
@@ -97,32 +123,43 @@ export function AuthModal() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleGoogle}
-          disabled={submitting}
-          className="w-full flex items-center justify-center gap-2.5 px-4 py-2.5 text-sm font-semibold text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
-        >
-          <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              fill="#4285F4"
-              d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
-            />
-            <path
-              fill="#34A853"
-              d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"
-            />
-            <path
-              fill="#FBBC05"
-              d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 000 10.76l3.98-3.09z"
-            />
-            <path
-              fill="#EA4335"
-              d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
-            />
-          </svg>
-          Continue with Google
-        </button>
+        <div className="space-y-2.5">
+          <button
+            type="button"
+            onClick={handleGoogle}
+            disabled={submitting}
+            className="w-full flex items-center justify-center gap-2.5 px-4 py-2.5 text-sm font-semibold text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+          >
+            <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+              />
+              <path
+                fill="#34A853"
+                d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 000 10.76l3.98-3.09z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+              />
+            </svg>
+            {activeAction === 'google' ? 'Opening Google...' : 'Continue with Google'}
+          </button>
+
+          {googleError ? (
+            <p
+              role="alert"
+              className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3 leading-relaxed"
+            >
+              {googleError}
+            </p>
+          ) : null}
+        </div>
 
         <div className="flex items-center gap-3 text-xs text-slate-400">
           <div className="flex-1 h-px bg-slate-200" />
@@ -130,7 +167,7 @@ export function AuthModal() {
           <div className="flex-1 h-px bg-slate-200" />
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3.5">
+        <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
           {isSignup ? (
             <div>
               <label htmlFor="auth-name" className="block text-xs font-medium text-slate-700 mb-1">
@@ -185,9 +222,12 @@ export function AuthModal() {
             />
           </div>
 
-          {error ? (
-            <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3 leading-relaxed">
-              {error}
+          {formError ? (
+            <p
+              role="alert"
+              className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3 leading-relaxed"
+            >
+              {formError}
             </p>
           ) : null}
 
@@ -196,7 +236,7 @@ export function AuthModal() {
             disabled={submitting}
             className="w-full px-4 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
           >
-            {submitting
+            {activeAction === 'email'
               ? isSignup
                 ? 'Creating account...'
                 : 'Signing in...'

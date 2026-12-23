@@ -76,13 +76,29 @@ function safeHttpsPhotoUrl(url: string | null | undefined): string {
 
 function mapAuthError(err: unknown): string {
   const code = (err as { code?: string })?.code || '';
+  const rawMessage = err instanceof Error ? err.message : String(err || '');
+  const upperMessage = rawMessage.toUpperCase();
+  const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+
+  if (
+    code === 'auth/operation-not-allowed' ||
+    code === 'auth/admin-restricted-operation' ||
+    upperMessage.includes('PASSWORD_LOGIN_DISABLED')
+  ) {
+    return 'Email/password sign-in is currently disabled in Firebase Console (project loyal-limiter-34flp). Use Continue with Google, or enable Email/Password under Authentication → Sign-in method.';
+  }
+
   switch (code) {
+    case 'auth/unauthorized-domain':
+      return `This domain (${host}) is not authorized for sign-in. Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains.`;
     case 'auth/popup-closed-by-user':
-      return 'Sign-in window was closed before completing.';
+      return 'Sign-in window was closed before completing. Please try again.';
     case 'auth/cancelled-popup-request':
-      return 'Another sign-in attempt is already open.';
+      return 'Another sign-in window is already open. Close it and try again.';
     case 'auth/popup-blocked':
-      return 'Pop-up was blocked by your browser. Please allow pop-ups and try again.';
+      return 'Pop-up was blocked by your browser. Allow pop-ups for this site and try again.';
+    case 'auth/account-exists-with-different-credential':
+      return 'An account already exists with this email using a different sign-in method. Try signing in with the original method.';
     case 'auth/invalid-email':
       return 'Please enter a valid email address.';
     case 'auth/invalid-credential':
@@ -93,13 +109,26 @@ function mapAuthError(err: unknown): string {
       return 'An account with this email already exists. Try signing in instead.';
     case 'auth/weak-password':
       return 'Please choose a stronger password (at least 6 characters).';
+    case 'auth/user-disabled':
+      return 'This account has been disabled. Contact support for help.';
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a moment and try again.';
-    case 'auth/operation-not-allowed':
-      return 'Email/password sign-in is not enabled yet in Firebase Console. You can sign in with Google right now, or enable Email/Password under Authentication → Sign-in method.';
+    case 'auth/configuration-not-found':
+    case 'auth/app-not-authorized':
+    case 'auth/invalid-api-key':
+      return 'Sign-in is not configured correctly for this deployment. Check the Firebase project settings and authorized domains.';
+    case 'auth/web-storage-unsupported':
+      return 'Your browser is blocking storage needed for sign-in. Allow cookies/site data and try again.';
     case 'auth/network-request-failed':
-      return 'Network error. Please check your connection and try again.';
+      return 'Network error while contacting sign-in service. Check your connection and try again.';
+    case 'auth/internal-error':
+      return `Sign-in failed inside the browser (${code}). Allow pop-ups and third-party cookies, or try opening the app in a new tab.`;
     default:
+      if (code) {
+        console.error('Firebase Auth error:', code);
+        return `Unable to complete sign-in (${code}). Please try again.`;
+      }
+      console.error('Firebase Auth error:', rawMessage);
       return 'Unable to complete sign-in right now. Please try again.';
   }
 }
@@ -257,9 +286,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
       const cleanName = clampText(name, BLUEPRINT_LIMITS.maxDisplayName);
       if (cleanName) {
-        await updateProfile(cred.user, { displayName: cleanName });
+        try {
+          await updateProfile(cred.user, { displayName: cleanName });
+        } catch {
+          // Account is already created; display name can be updated later.
+        }
       }
-      await sendEmailVerification(cred.user);
+      try {
+        await sendEmailVerification(cred.user);
+      } catch {
+        // User can resend verification from the Account panel.
+      }
       setAuthModalOpen(false);
     } catch (err) {
       throw new Error(mapAuthError(err));
