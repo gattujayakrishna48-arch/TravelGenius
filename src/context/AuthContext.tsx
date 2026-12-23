@@ -1,0 +1,396 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendEmailVerification,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+  type User,
+} from 'firebase/auth';
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+} from 'firebase/firestore';
+import {
+  BLUEPRINT_LIMITS,
+  OperationType,
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  testConnection,
+} from '../lib/firebase.ts';
+import type { ItineraryResponse, SavedTripRecord, UserProfileRecord } from '../types/travel.ts';
+
+type AuthModalMode = 'login' | 'signup';
+
+interface AuthContextValue {
+  authReady: boolean;
+  user: User | null;
+  profile: UserProfileRecord | null;
+  savedTrips: SavedTripRecord[];
+  tripsLoading: boolean;
+  authModalOpen: boolean;
+  authModalMode: AuthModalMode;
+  openAuthModal: (mode?: AuthModalMode) => void;
+  closeAuthModal: () => void;
+  signInWithGoogle: () => Promise<void>;
+  signInWithEmail: (email: string, password: string) => Promise<void>;
+  signUpWithEmail: (name: string, email: string, password: string) => Promise<void>;
+  resendVerificationEmail: () => Promise<void>;
+  signOutUser: () => Promise<void>;
+  saveTrip: (itinerary: ItineraryResponse) => Promise<string>;
+  deleteTrip: (tripId: string) => Promise<void>;
+  refreshTrips: () => Promise<void>;
+  getIdToken: () => Promise<string | null>;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+function clampText(value: string | null | undefined, max: number): string {
+  return String(value ?? '').trim().slice(0, max);
+}
+
+function safeHttpsPhotoUrl(url: string | null | undefined): string {
+  const cleaned = clampText(url, BLUEPRINT_LIMITS.maxPhotoUrl);
+  return cleaned.startsWith('https://') ? cleaned : '';
+}
+
+function mapAuthError(err: unknown): string {
+  const code = (err as { code?: string })?.code || '';
+  switch (code) {
+    case 'auth/popup-closed-by-user':
+      return 'Sign-in window was closed before completing.';
+    case 'auth/cancelled-popup-request':
+      return 'Another sign-in attempt is already open.';
+    case 'auth/popup-blocked':
+      return 'Pop-up was blocked by your browser. Please allow pop-ups and try again.';
+    case 'auth/invalid-email':
+      return 'Please enter a valid email address.';
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Incorrect email or password.';
+    case 'auth/email-already-in-use':
+      return 'An account with this email already exists. Try signing in instead.';
+    case 'auth/weak-password':
+      return 'Please choose a stronger password (at least 6 characters).';
+    case 'auth/too-many-requests':
+      return 'Too many attempts. Please wait a moment and try again.';
+    case 'auth/operation-not-allowed':
+      return 'Email/password sign-in is not enabled yet in Firebase Console. You can sign in with Google right now, or enable Email/Password under Authentication → Sign-in method.';
+    case 'auth/network-request-failed':
+      return 'Network error. Please check your connection and try again.';
+    default:
+      return 'Unable to complete sign-in right now. Please try again.';
+  }
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<UserProfileRecord | null>(null);
+  const [savedTrips, setSavedTrips] = useState<SavedTripRecord[]>([]);
+  const [tripsLoading, setTripsLoading] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('login');
+
+  const openAuthModal = useCallback((mode: AuthModalMode = 'login') => {
+    setAuthModalMode(mode);
+    setAuthModalOpen(true);
+  }, []);
+
+  const closeAuthModal = useCallback(() => {
+    setAuthModalOpen(false);
+  }, []);
+
+  const ensureProfile = useCallback(async (firebaseUser: User): Promise<UserProfileRecord | null> => {
+    if (!firebaseUser.emailVerified) {
+      return {
+        ownerId: firebaseUser.uid,
+        displayName: clampText(firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Traveler', BLUEPRINT_LIMITS.maxDisplayName),
+        email: clampText(firebaseUser.email, BLUEPRINT_LIMITS.maxEmail),
+        planTier: 'free',
+        photoUrl: safeHttpsPhotoUrl(firebaseUser.photoURL),
+      };
+    }
+
+    const userPath = `users/${firebaseUser.uid}`;
+    const userRef = doc(db, 'users', firebaseUser.uid);
+    try {
+      const snap = await getDoc(userRef);
+      if (snap.exists()) {
+        const data = snap.data();
+        return {
+          ownerId: String(data.ownerId || firebaseUser.uid),
+          displayName: String(data.displayName || firebaseUser.displayName || 'Traveler'),
+          email: String(data.email || firebaseUser.email || ''),
+          planTier:
+            data.planTier === 'pro' || data.planTier === 'trip_pack' ? data.planTier : 'free',
+          photoUrl: safeHttpsPhotoUrl(data.photoUrl),
+        };
+      }
+
+      const displayName = clampText(
+        firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Traveler',
+        BLUEPRINT_LIMITS.maxDisplayName
+      ) || 'Traveler';
+      const email = clampText(firebaseUser.email, BLUEPRINT_LIMITS.maxEmail);
+      const photoUrl = safeHttpsPhotoUrl(firebaseUser.photoURL);
+
+      await setDoc(userRef, {
+        ownerId: firebaseUser.uid,
+        displayName,
+        email,
+        planTier: 'free',
+        photoUrl,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      return { ownerId: firebaseUser.uid, displayName, email, planTier: 'free', photoUrl };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, userPath);
+    }
+  }, []);
+
+  const fetchTripsForUser = useCallback(async (uid: string) => {
+    setTripsLoading(true);
+    const tripsPath = `users/${uid}/trips`;
+    try {
+      const q = query(
+        collection(db, 'users', uid, 'trips'),
+        orderBy('createdAt', 'desc'),
+        limit(25)
+      );
+      const snapshot = await getDocs(q);
+      const items: SavedTripRecord[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          ownerId: String(data.ownerId || uid),
+          tripTitle: String(data.tripTitle || 'Saved Trip'),
+          source: data.source ? String(data.source) : null,
+          destination: String(data.destination || ''),
+          durationDays: Number(data.durationDays) || 1,
+          budgetInr: data.budgetInr != null ? Number(data.budgetInr) : null,
+          transportation: String(data.transportation || 'car'),
+          summary: String(data.summary || ''),
+          totalEstimatedInr: Number(data.totalEstimatedInr) || 0,
+          mode: data.mode === 'gemini_ai' ? 'gemini_ai' : 'demo_fallback',
+          highlights: Array.isArray(data.highlights)
+            ? data.highlights.slice(0, BLUEPRINT_LIMITS.maxHighlights).map(String)
+            : [],
+        };
+      });
+      setSavedTrips(items);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, tripsPath);
+    } finally {
+      setTripsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void testConnection();
+    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      setUser(firebaseUser);
+      setAuthReady(true);
+      if (!firebaseUser) {
+        setProfile(null);
+        setSavedTrips([]);
+        return;
+      }
+      void ensureProfile(firebaseUser)
+        .then((loaded) => {
+          setProfile(loaded);
+          if (firebaseUser.emailVerified) {
+            return fetchTripsForUser(firebaseUser.uid);
+          }
+          setSavedTrips([]);
+        })
+        .catch(() => {
+          // Structured error already logged by handleFirestoreError.
+        });
+    });
+    return unsubscribe;
+  }, [ensureProfile, fetchTripsForUser]);
+
+  const signInWithGoogle = useCallback(async () => {
+    try {
+      await signInWithPopup(auth, googleProvider);
+      setAuthModalOpen(false);
+    } catch (err) {
+      throw new Error(mapAuthError(err));
+    }
+  }, []);
+
+  const signInWithEmail = useCallback(async (email: string, password: string) => {
+    try {
+      await signInWithEmailAndPassword(auth, email.trim(), password);
+      setAuthModalOpen(false);
+    } catch (err) {
+      throw new Error(mapAuthError(err));
+    }
+  }, []);
+
+  const signUpWithEmail = useCallback(async (name: string, email: string, password: string) => {
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      const cleanName = clampText(name, BLUEPRINT_LIMITS.maxDisplayName);
+      if (cleanName) {
+        await updateProfile(cred.user, { displayName: cleanName });
+      }
+      await sendEmailVerification(cred.user);
+      setAuthModalOpen(false);
+    } catch (err) {
+      throw new Error(mapAuthError(err));
+    }
+  }, []);
+
+  const resendVerificationEmail = useCallback(async () => {
+    if (!auth.currentUser) throw new Error('Please sign in first.');
+    try {
+      await sendEmailVerification(auth.currentUser);
+    } catch (err) {
+      throw new Error(mapAuthError(err));
+    }
+  }, []);
+
+  const signOutUser = useCallback(async () => {
+    await signOut(auth);
+  }, []);
+
+  const refreshTrips = useCallback(async () => {
+    if (!user || !user.emailVerified) return;
+    await fetchTripsForUser(user.uid);
+  }, [user, fetchTripsForUser]);
+
+  const saveTrip = useCallback(
+    async (itinerary: ItineraryResponse): Promise<string> => {
+      if (!user) {
+        openAuthModal('login');
+        throw new Error('Sign in to save trips to your account.');
+      }
+      if (!user.emailVerified) {
+        throw new Error('Please verify your email address before saving trips.');
+      }
+      await ensureProfile(user);
+
+      const prefs = itinerary.parsed_preferences;
+      const highlights = itinerary.recommended_attractions
+        .slice(0, BLUEPRINT_LIMITS.maxHighlights)
+        .map((h) => clampText(h, BLUEPRINT_LIMITS.maxHighlightLength))
+        .filter(Boolean);
+
+      const payload = {
+        ownerId: user.uid,
+        tripTitle: clampText(itinerary.trip_title || 'Road Trip', BLUEPRINT_LIMITS.maxTripTitle) || 'Road Trip',
+        source: prefs.source ? clampText(prefs.source, BLUEPRINT_LIMITS.maxLocation) : null,
+        destination: clampText(prefs.destination || 'Destination', BLUEPRINT_LIMITS.maxLocation) || 'Destination',
+        durationDays: Math.max(
+          BLUEPRINT_LIMITS.minDays,
+          Math.min(BLUEPRINT_LIMITS.maxDays, Math.round(prefs.duration_days || 1))
+        ),
+        budgetInr:
+          prefs.budget_inr != null
+            ? Math.max(0, Math.min(BLUEPRINT_LIMITS.maxBudgetInr, Math.round(prefs.budget_inr)))
+            : null,
+        transportation:
+          clampText(prefs.transportation || 'car', BLUEPRINT_LIMITS.maxTransportation) || 'car',
+        summary: clampText(itinerary.summary, BLUEPRINT_LIMITS.maxSummary),
+        totalEstimatedInr: Math.max(
+          0,
+          Math.min(BLUEPRINT_LIMITS.maxBudgetInr, Math.round(itinerary.budget_estimate.total_estimated_inr || 0))
+        ),
+        mode: itinerary.mode === 'gemini_ai' ? 'gemini_ai' : 'demo_fallback',
+        highlights,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
+      const tripsPath = `users/${user.uid}/trips`;
+      try {
+        const docRef = await addDoc(collection(db, 'users', user.uid, 'trips'), payload);
+        await fetchTripsForUser(user.uid);
+        return docRef.id;
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, tripsPath);
+      }
+    },
+    [user, openAuthModal, ensureProfile, fetchTripsForUser]
+  );
+
+  const deleteTrip = useCallback(
+    async (tripId: string) => {
+      if (!user || !user.emailVerified) return;
+      if (!BLUEPRINT_LIMITS.idPattern.test(tripId)) return;
+      const tripPath = `users/${user.uid}/trips/${tripId}`;
+      try {
+        await deleteDoc(doc(db, 'users', user.uid, 'trips', tripId));
+        setSavedTrips((prev) => prev.filter((item) => item.id !== tripId));
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, tripPath);
+      }
+    },
+    [user]
+  );
+
+  const getIdToken = useCallback(async () => {
+    if (!auth.currentUser) return null;
+    return auth.currentUser.getIdToken();
+  }, []);
+
+  return (
+    <AuthContext.Provider
+      value={{
+        authReady,
+        user,
+        profile,
+        savedTrips,
+        tripsLoading,
+        authModalOpen,
+        authModalMode,
+        openAuthModal,
+        closeAuthModal,
+        signInWithGoogle,
+        signInWithEmail,
+        signUpWithEmail,
+        resendVerificationEmail,
+        signOutUser,
+        saveTrip,
+        deleteTrip,
+        refreshTrips,
+        getIdToken,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) {
+    throw new Error('useAuth must be used inside AuthProvider');
+  }
+  return ctx;
+}

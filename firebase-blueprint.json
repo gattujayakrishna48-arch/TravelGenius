@@ -1,0 +1,195 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile isolated to the owning user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the profile owner."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "User display name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "User email address (PII, owner-read only)."
+        },
+        "planTier": {
+          "type": "string",
+          "enum": ["free", "trip_pack", "pro"],
+          "description": "Current plan tier; initialized to free and immutable by clients."
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional HTTPS profile photo URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": ["ownerId", "displayName", "email", "planTier", "createdAt", "updatedAt"]
+    },
+    "SavedTrip": {
+      "title": "SavedTrip",
+      "description": "A user-saved road trip itinerary summary stored under the owner's account.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the trip owner."
+        },
+        "tripTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Title of the saved trip itinerary."
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Optional starting city."
+        },
+        "destination": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Primary trip destination."
+        },
+        "durationDays": {
+          "type": "integer",
+          "description": "Number of trip days (1-30)."
+        },
+        "budgetInr": {
+          "type": "number",
+          "description": "Optional target budget in INR."
+        },
+        "transportation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Preferred transportation mode."
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Concise trip summary."
+        },
+        "totalEstimatedInr": {
+          "type": "number",
+          "description": "Estimated total trip expense in INR."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["gemini_ai", "demo_fallback"],
+          "description": "Itinerary generation mode."
+        },
+        "highlights": {
+          "type": "array",
+          "description": "Up to 10 short trip highlights."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "tripTitle",
+        "destination",
+        "durationDays",
+        "transportation",
+        "summary",
+        "totalEstimatedInr",
+        "mode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Server-recorded payment receipt owned by a user (client read-only).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the paying user."
+        },
+        "planId": {
+          "type": "string",
+          "enum": ["trip_pack", "pro_monthly", "pro_yearly"],
+          "description": "Purchased plan identifier."
+        },
+        "amountInr": {
+          "type": "number",
+          "description": "Payment amount in INR."
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["INR"],
+          "description": "Currency code."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "paid", "failed", "refunded"],
+          "description": "Payment lifecycle state."
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Payment checkout session identifier."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["ownerId", "planId", "amountInr", "currency", "status", "sessionId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles restricted strictly to the owning user."
+    },
+    "/users/{userId}/trips/{tripId}": {
+      "schema": { "$ref": "#/entities/SavedTrip" },
+      "description": "Saved travel itineraries owned by a specific user."
+    },
+    "/users/{userId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Read-only payment receipts recorded exclusively by the server."
+    }
+  }
+}

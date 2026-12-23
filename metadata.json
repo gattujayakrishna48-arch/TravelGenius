@@ -1,0 +1,6 @@
+{
+  "name": "Google Maps AI",
+  "description": "Intelligent agent-based travel planning and road trip recommendation backend powered by Gemini API, FastAPI, and Google Maps Places & Routes APIs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
