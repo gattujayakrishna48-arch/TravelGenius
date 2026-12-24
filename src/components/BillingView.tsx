@@ -14,6 +14,7 @@ export function BillingView() {
   const { isAuthenticated, isDemo, profile, openAuthModal, getIdToken } = useAuth();
   const [status, setStatus] = useState<PaymentsStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState<'all' | 'one_time' | 'subscription'>('all');
   const [checkoutPlanId, setCheckoutPlanId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: 'info' | 'success' | 'error'; text: string } | null>(
     null
@@ -147,54 +148,109 @@ export function BillingView() {
         </div>
       ) : null}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6 items-stretch">
-        <section className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between gap-6">
-          <div className="space-y-4">
-            <div>
-              <h3 className="text-base font-bold text-slate-900">Free Explorer</h3>
-              <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-2">₹0</p>
-              <p className="text-xs text-slate-500 mt-1">Great for weekend road trips</p>
-            </div>
-            <ul className="space-y-2.5 text-sm text-slate-600">
-              <li className="flex items-start gap-2">
-                <Check className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                <span>Natural-language itinerary planning</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Check className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                <span>Interactive live route map</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Check className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                <span>Save trips to your account</span>
-              </li>
-            </ul>
-          </div>
-          <div className="text-xs font-semibold text-slate-500 py-2.5 text-center bg-slate-50 rounded-lg">
-            {profile?.planTier === 'free' || !isAuthenticated ? 'Current plan' : 'Included'}
-          </div>
-        </section>
-
-        {(status?.plans || []).map((plan) => {
-          const isCurrent =
-            (plan.id === 'trip_pack' && profile?.planTier === 'trip_pack') ||
-            ((plan.id === 'pro_monthly' || plan.id === 'pro_yearly') && profile?.planTier === 'pro');
-          const isPopular = plan.id === 'pro_monthly';
-          return (
-            <section
-              key={plan.id}
-              className={`bg-white rounded-xl p-6 flex flex-col justify-between gap-6 border ${
-                isPopular ? 'border-blue-700 ring-1 ring-blue-700/15' : 'border-slate-200'
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div
+          className="inline-flex p-1 bg-slate-100 rounded-lg self-start"
+          role="tablist"
+          aria-label="Filter plans by billing type"
+        >
+          {(
+            [
+              ['all', 'All Plans'],
+              ['one_time', 'One-Time Passes'],
+              ['subscription', 'Subscriptions'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={filter === id}
+              onClick={() => setFilter(id)}
+              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                filter === id
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <div className="space-y-4">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">{plan.name}</h3>
-                  <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-2">
-                    {formatPrice(plan.priceInr, plan.billingCycle)}
-                  </p>
-                  <p className="text-xs text-slate-500 mt-1">{plan.description}</p>
-                </div>
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-slate-500">All prices listed in INR</p>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6 items-stretch">
+        {filter !== 'subscription' ? (
+          <section className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between gap-6">
+            <div className="space-y-4">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Free Explorer</h3>
+                <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-2">₹0</p>
+                <p className="text-xs text-slate-500 mt-1">Great for weekend road trips</p>
+              </div>
+              <ul className="space-y-2.5 text-sm text-slate-600">
+                <li className="flex items-start gap-2">
+                  <Check className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                  <span>Natural-language itinerary planning</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <Check className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                  <span>Interactive live route map</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <Check className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                  <span>Save trips to your account</span>
+                </li>
+              </ul>
+            </div>
+            <div className="text-xs font-semibold text-slate-500 py-2.5 text-center bg-slate-50 rounded-lg">
+              {profile?.planTier === 'free' || !isAuthenticated ? 'Current plan' : 'Included'}
+            </div>
+          </section>
+        ) : null}
+
+        {(status?.plans || [])
+          .filter((plan) => {
+            if (filter === 'one_time') return plan.billingCycle === 'one_time';
+            if (filter === 'subscription') return plan.billingCycle !== 'one_time';
+            return true;
+          })
+          .map((plan) => {
+            const isCurrent =
+              (plan.id === 'trip_pack' && profile?.planTier === 'trip_pack') ||
+              ((plan.id === 'pro_monthly' || plan.id === 'pro_yearly') &&
+                profile?.planTier === 'pro');
+            const isPopular = plan.id === 'pro_monthly';
+            const isBestValue = plan.id === 'pro_yearly';
+            return (
+              <section
+                key={plan.id}
+                className={`bg-white rounded-xl p-6 flex flex-col justify-between gap-6 border ${
+                  isPopular
+                    ? 'border-blue-700 ring-1 ring-blue-700/15'
+                    : isBestValue
+                      ? 'border-emerald-700/50'
+                      : 'border-slate-200'
+                }`}
+              >
+                <div className="space-y-4">
+                  <div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h3 className="text-base font-bold text-slate-900">{plan.name}</h3>
+                      {isPopular ? (
+                        <span className="text-[11px] font-semibold text-blue-700">Popular</span>
+                      ) : isBestValue ? (
+                        <span className="text-[11px] font-semibold text-emerald-700">
+                          Best Value
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-2">
+                      {formatPrice(plan.priceInr, plan.billingCycle)}
+                    </p>
+                    <p className="text-xs text-slate-500 mt-1">{plan.description}</p>
+                  </div>
                 <ul className="space-y-2.5 text-sm text-slate-600">
                   {plan.features.map((feat) => (
                     <li key={feat} className="flex items-start gap-2">

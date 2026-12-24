@@ -162,7 +162,14 @@ export interface SavedTripRecord {
 }
 
 export interface PaymentPlan {
-  id: "trip_pack" | "pro_monthly" | "pro_yearly";
+  id:
+    | "weekend_pass"
+    | "trip_pack"
+    | "student_monthly"
+    | "family_pack"
+    | "pro_monthly"
+    | "pro_yearly"
+    | "club_yearly";
   name: string;
   priceInr: number;
   billingCycle: "one_time" | "monthly" | "yearly";

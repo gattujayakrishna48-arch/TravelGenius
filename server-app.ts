@@ -125,6 +125,18 @@ export function redactSecrets(message: string): string {
 
 const PAYMENT_PLANS: readonly PaymentPlan[] = [
   {
+    id: 'weekend_pass',
+    name: 'Weekend Pass',
+    priceInr: 99,
+    billingCycle: 'one_time',
+    description: 'Quick upgrade for a 2–3 day road trip',
+    features: [
+      'Up to 3-day custom road trip plan',
+      'Fuel, toll & meal cost estimates',
+      'Interactive route map & stops',
+    ],
+  },
+  {
     id: 'trip_pack',
     name: 'Trip Pack',
     priceInr: 199,
@@ -134,6 +146,30 @@ const PAYMENT_PLANS: readonly PaymentPlan[] = [
       'Full day-wise itinerary export',
       'Priority AI refinements for 1 trip',
       'Cloud trip history',
+    ],
+  },
+  {
+    id: 'student_monthly',
+    name: 'Student Explorer',
+    priceInr: 149,
+    billingCycle: 'monthly',
+    description: 'Budget-friendly planning for campus trips',
+    features: [
+      'Up to 10 saved itineraries / month',
+      'Backpacker & budget stay filters',
+      'Group expense split estimates',
+    ],
+  },
+  {
+    id: 'family_pack',
+    name: 'Family & Group Pack',
+    priceInr: 349,
+    billingCycle: 'one_time',
+    description: 'Built for family vacations and group drives',
+    features: [
+      'Tailored for up to 6 travelers',
+      'Kid-friendly stops & meal breaks',
+      'Multi-day budget breakdown in INR',
     ],
   },
   {
@@ -158,6 +194,18 @@ const PAYMENT_PLANS: readonly PaymentPlan[] = [
       'Everything in Pro Monthly',
       'Save over 65% compared to monthly',
       'Early access to new planning tools',
+    ],
+  },
+  {
+    id: 'club_yearly',
+    name: 'Travel Club',
+    priceInr: 4999,
+    billingCycle: 'yearly',
+    description: 'For riding groups, clubs, and trip organizers',
+    features: [
+      'Manage up to 20 group itineraries',
+      'Multi-vehicle route comparisons',
+      'Priority support for club organizers',
     ],
   },
 ];
