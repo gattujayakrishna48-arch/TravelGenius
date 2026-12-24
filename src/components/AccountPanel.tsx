@@ -10,10 +10,14 @@ interface AccountPanelProps {
 export function AccountPanel({ onLoadTripQuery, onOpenBilling }: AccountPanelProps) {
   const {
     user,
+    demoUser,
+    isDemo,
+    isAuthenticated,
     profile,
     savedTrips,
     tripsLoading,
     openAuthModal,
+    signInAsDemoGuest,
     signOutUser,
     deleteTrip,
     resendVerificationEmail,
@@ -22,13 +26,15 @@ export function AccountPanel({ onLoadTripQuery, onOpenBilling }: AccountPanelPro
   const [verifyMessage, setVerifyMessage] = useState<string | null>(null);
   const [sendingVerify, setSendingVerify] = useState(false);
 
-  if (!user) {
+  const activeEmail = user?.email || demoUser?.email || profile?.email || '';
+
+  if (!isAuthenticated) {
     return (
       <div className="bg-white border border-slate-200 rounded-xl p-8 sm:p-12 text-center space-y-4">
         <h2 className="text-xl font-bold text-slate-900">Your Travel Account</h2>
         <p className="text-sm text-slate-600 max-w-md mx-auto">
-          Sign in or create a free account to save road-trip itineraries, reopen them anytime, and
-          manage your plan.
+          Sign in, create a free account, or open the one-click Demo Traveler profile to save and
+          reopen road-trip itineraries.
         </p>
         <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
           <button
@@ -44,6 +50,13 @@ export function AccountPanel({ onLoadTripQuery, onOpenBilling }: AccountPanelPro
             className="px-5 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors cursor-pointer"
           >
             Create Account
+          </button>
+          <button
+            type="button"
+            onClick={signInAsDemoGuest}
+            className="px-5 py-2.5 text-sm font-semibold text-slate-800 border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer"
+          >
+            Continue as Demo Traveler
           </button>
         </div>
       </div>
@@ -76,16 +89,25 @@ export function AccountPanel({ onLoadTripQuery, onOpenBilling }: AccountPanelPro
             />
           ) : (
             <div className="w-12 h-12 rounded-full bg-slate-900 text-white flex items-center justify-center font-bold text-base">
-              {(profile?.displayName || user.email || 'T').slice(0, 1).toUpperCase()}
+              {(profile?.displayName || activeEmail || 'T').slice(0, 1).toUpperCase()}
             </div>
           )}
           <div>
             <h2 className="text-lg font-bold text-slate-900">
               {profile?.displayName || 'Traveler'}
             </h2>
-            <p className="text-sm text-slate-600">{user.email}</p>
+            <p className="text-sm text-slate-600">{activeEmail}</p>
             <p className="text-xs text-slate-500 mt-0.5 capitalize">
-              Current plan: <span className="font-medium text-slate-800">{profile?.planTier?.replace('_', ' ') || 'Free'}</span>
+              Current plan:{' '}
+              <span className="font-medium text-slate-800">
+                {profile?.planTier?.replace('_', ' ') || 'Free'}
+              </span>
+              {isDemo ? (
+                <span className="normal-case text-amber-800 font-medium">
+                  {' '}
+                  · Demo mode (saved in this browser)
+                </span>
+              ) : null}
             </p>
           </div>
         </div>
@@ -109,7 +131,7 @@ export function AccountPanel({ onLoadTripQuery, onOpenBilling }: AccountPanelPro
         </div>
       </div>
 
-      {!user.emailVerified ? (
+      {user && !user.emailVerified ? (
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="space-y-1">
             <p className="text-sm font-semibold text-amber-950 flex items-center gap-2">

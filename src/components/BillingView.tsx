@@ -11,7 +11,7 @@ function formatPrice(inr: number, cycle: PaymentPlan['billingCycle']): string {
 }
 
 export function BillingView() {
-  const { user, profile, openAuthModal, getIdToken } = useAuth();
+  const { isAuthenticated, isDemo, profile, openAuthModal, getIdToken } = useAuth();
   const [status, setStatus] = useState<PaymentsStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [checkoutPlanId, setCheckoutPlanId] = useState<string | null>(null);
@@ -45,8 +45,15 @@ export function BillingView() {
 
   const handleCheckout = async (planId: PaymentPlan['id']) => {
     setNotice(null);
-    if (!user) {
+    if (!isAuthenticated) {
       openAuthModal('signup');
+      return;
+    }
+    if (isDemo) {
+      setNotice({
+        kind: 'info',
+        text: 'Live checkout requires a verified cloud account and active payment setup. Demo accounts stay on the Free Explorer plan and cannot be charged.',
+      });
       return;
     }
     setCheckoutPlanId(planId);
@@ -164,7 +171,7 @@ export function BillingView() {
             </ul>
           </div>
           <div className="text-xs font-semibold text-slate-500 py-2.5 text-center bg-slate-50 rounded-lg">
-            {profile?.planTier === 'free' || !user ? 'Current plan' : 'Included'}
+            {profile?.planTier === 'free' || !isAuthenticated ? 'Current plan' : 'Included'}
           </div>
         </section>
 
@@ -212,7 +219,7 @@ export function BillingView() {
                   ? 'Active plan'
                   : checkoutPlanId === plan.id
                     ? 'Starting checkout...'
-                    : user
+                    : isAuthenticated
                       ? 'Continue to Checkout'
                       : 'Sign in to Subscribe'}
               </button>

@@ -11,8 +11,12 @@ export function AuthModal() {
     signInWithGoogle,
     signInWithEmail,
     signUpWithEmail,
+    signInAsDemoGuest,
+    signInWithDemoEmail,
+    signUpWithDemoEmail,
   } = useAuth();
 
+  const [authScope, setAuthScope] = useState<'demo' | 'cloud'>('demo');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -28,7 +32,7 @@ export function AuthModal() {
       setFormError(null);
       setActiveAction(null);
     }
-  }, [authModalOpen, authModalMode]);
+  }, [authModalOpen, authModalMode, authScope]);
 
   useEffect(() => {
     if (!authModalOpen) return;
@@ -44,6 +48,7 @@ export function AuthModal() {
   if (!authModalOpen) return null;
 
   const isSignup = authModalMode === 'signup';
+  const isDemoScope = authScope === 'demo';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,7 +69,13 @@ export function AuthModal() {
     }
     setActiveAction('email');
     try {
-      if (isSignup) {
+      if (isDemoScope) {
+        if (isSignup) {
+          await signUpWithDemoEmail(name, trimmedEmail, password);
+        } else {
+          await signInWithDemoEmail(trimmedEmail, password);
+        }
+      } else if (isSignup) {
         await signUpWithEmail(name, trimmedEmail, password);
       } else {
         await signInWithEmail(trimmedEmail, password);
@@ -90,6 +101,12 @@ export function AuthModal() {
     }
   };
 
+  const handleDemoGuest = () => {
+    setGoogleError(null);
+    setFormError(null);
+    signInAsDemoGuest();
+  };
+
   return (
     <div
       className="fixed inset-0 z-[2000] bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-4"
@@ -112,58 +129,110 @@ export function AuthModal() {
           <X className="w-4 h-4" />
         </button>
 
-        <div className="space-y-1">
+        <div className="space-y-1 pr-6">
           <h2 id="auth-modal-title" className="text-xl font-bold text-slate-900">
             {isSignup ? 'Create your account' : 'Welcome back'}
           </h2>
           <p className="text-sm text-slate-600">
             {isSignup
-              ? 'Save road trips, track plans, and manage billing from any device.'
+              ? 'Save road trips, reopen itineraries, and test account features.'
               : 'Sign in to view your saved trips and manage your plan.'}
           </p>
         </div>
 
-        <div className="space-y-2.5">
+        <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg" role="tablist" aria-label="Account mode">
           <button
             type="button"
-            onClick={handleGoogle}
-            disabled={submitting}
-            className="w-full flex items-center justify-center gap-2.5 px-4 py-2.5 text-sm font-semibold text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+            role="tab"
+            aria-selected={isDemoScope}
+            onClick={() => setAuthScope('demo')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+              isDemoScope
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
           >
-            <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                fill="#4285F4"
-                d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
-              />
-              <path
-                fill="#34A853"
-                d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"
-              />
-              <path
-                fill="#FBBC05"
-                d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 000 10.76l3.98-3.09z"
-              />
-              <path
-                fill="#EA4335"
-                d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
-              />
-            </svg>
-            {activeAction === 'google' ? 'Opening Google...' : 'Continue with Google'}
+            Demo Account
           </button>
-
-          {googleError ? (
-            <p
-              role="alert"
-              className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3 leading-relaxed"
-            >
-              {googleError}
-            </p>
-          ) : null}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!isDemoScope}
+            onClick={() => setAuthScope('cloud')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+              !isDemoScope
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Cloud Account
+          </button>
         </div>
+
+        {isDemoScope ? (
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={handleDemoGuest}
+              disabled={submitting}
+              className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-slate-900 bg-slate-50 border border-slate-300 hover:bg-slate-100 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+            >
+              Continue as Demo Traveler
+            </button>
+            <p className="text-[11px] text-slate-500 text-center leading-relaxed">
+              Local demo mode for evaluation — stored only in this browser.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={handleGoogle}
+              disabled={submitting}
+              className="w-full flex items-center justify-center gap-2.5 px-4 py-2.5 text-sm font-semibold text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+            >
+              <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="#4285F4"
+                  d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 000 10.76l3.98-3.09z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                />
+              </svg>
+              {activeAction === 'google' ? 'Opening Google...' : 'Continue with Google'}
+            </button>
+
+            {googleError ? (
+              <div
+                role="alert"
+                className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3 leading-relaxed space-y-2"
+              >
+                <p>{googleError}</p>
+                <button
+                  type="button"
+                  onClick={() => setAuthScope('demo')}
+                  className="font-semibold text-blue-700 hover:underline cursor-pointer"
+                >
+                  Use Demo Account instead
+                </button>
+              </div>
+            ) : null}
+          </div>
+        )}
 
         <div className="flex items-center gap-3 text-xs text-slate-400">
           <div className="flex-1 h-px bg-slate-200" />
-          <span>or with email</span>
+          <span>{isDemoScope ? 'or with demo email' : 'or with email'}</span>
           <div className="flex-1 h-px bg-slate-200" />
         </div>
 
@@ -223,12 +292,21 @@ export function AuthModal() {
           </div>
 
           {formError ? (
-            <p
+            <div
               role="alert"
-              className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3 leading-relaxed"
+              className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3 leading-relaxed space-y-2"
             >
-              {formError}
-            </p>
+              <p>{formError}</p>
+              {!isDemoScope ? (
+                <button
+                  type="button"
+                  onClick={() => setAuthScope('demo')}
+                  className="font-semibold text-blue-700 hover:underline cursor-pointer"
+                >
+                  Use Demo Account instead
+                </button>
+              ) : null}
+            </div>
           ) : null}
 
           <button
@@ -240,9 +318,13 @@ export function AuthModal() {
               ? isSignup
                 ? 'Creating account...'
                 : 'Signing in...'
-              : isSignup
-                ? 'Create Account'
-                : 'Sign In'}
+              : isDemoScope
+                ? isSignup
+                  ? 'Create Demo Account'
+                  : 'Sign In to Demo Account'
+                : isSignup
+                  ? 'Create Account'
+                  : 'Sign In'}
           </button>
         </form>
 

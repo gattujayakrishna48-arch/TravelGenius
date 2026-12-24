@@ -38,6 +38,17 @@ import {
   handleFirestoreError,
   testConnection,
 } from '../lib/firebase.ts';
+import {
+  clearDemoSession,
+  deleteDemoTrip,
+  getDemoSession,
+  getDemoTrips,
+  registerDemoAccount,
+  saveDemoTrip,
+  signInDemoAccount,
+  startJudgeDemoSession,
+  type DemoUser,
+} from '../lib/demoAuth.ts';
 import type { ItineraryResponse, SavedTripRecord, UserProfileRecord } from '../types/travel.ts';
 
 type AuthModalMode = 'login' | 'signup';
@@ -45,6 +56,9 @@ type AuthModalMode = 'login' | 'signup';
 interface AuthContextValue {
   authReady: boolean;
   user: User | null;
+  demoUser: DemoUser | null;
+  isDemo: boolean;
+  isAuthenticated: boolean;
   profile: UserProfileRecord | null;
   savedTrips: SavedTripRecord[];
   tripsLoading: boolean;
@@ -55,6 +69,9 @@ interface AuthContextValue {
   signInWithGoogle: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (name: string, email: string, password: string) => Promise<void>;
+  signInAsDemoGuest: () => void;
+  signInWithDemoEmail: (email: string, password: string) => Promise<void>;
+  signUpWithDemoEmail: (name: string, email: string, password: string) => Promise<void>;
   resendVerificationEmail: () => Promise<void>;
   signOutUser: () => Promise<void>;
   saveTrip: (itinerary: ItineraryResponse) => Promise<string>;
@@ -136,11 +153,15 @@ function mapAuthError(err: unknown): string {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [demoUser, setDemoUser] = useState<DemoUser | null>(null);
   const [profile, setProfile] = useState<UserProfileRecord | null>(null);
   const [savedTrips, setSavedTrips] = useState<SavedTripRecord[]>([]);
   const [tripsLoading, setTripsLoading] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('login');
+
+  const isDemo = Boolean(demoUser) && !user;
+  const isAuthenticated = Boolean(user || demoUser);
 
   const openAuthModal = useCallback((mode: AuthModalMode = 'login') => {
     setAuthModalMode(mode);
@@ -238,27 +259,57 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const applyDemoSession = useCallback((nextDemoUser: DemoUser) => {
+    setDemoUser(nextDemoUser);
+    setProfile({
+      ownerId: nextDemoUser.id,
+      displayName: nextDemoUser.displayName,
+      email: nextDemoUser.email,
+      planTier: 'free',
+      photoUrl: '',
+    });
+    setSavedTrips(getDemoTrips(nextDemoUser.id));
+    setTripsLoading(false);
+    setAuthModalOpen(false);
+  }, []);
+
   useEffect(() => {
     void testConnection();
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
       setAuthReady(true);
-      if (!firebaseUser) {
-        setProfile(null);
-        setSavedTrips([]);
+      if (firebaseUser) {
+        clearDemoSession();
+        setDemoUser(null);
+        void ensureProfile(firebaseUser)
+          .then((loaded) => {
+            setProfile(loaded);
+            if (firebaseUser.emailVerified) {
+              return fetchTripsForUser(firebaseUser.uid);
+            }
+            setSavedTrips([]);
+          })
+          .catch(() => {
+            // Structured error already logged by handleFirestoreError.
+          });
         return;
       }
-      void ensureProfile(firebaseUser)
-        .then((loaded) => {
-          setProfile(loaded);
-          if (firebaseUser.emailVerified) {
-            return fetchTripsForUser(firebaseUser.uid);
-          }
-          setSavedTrips([]);
-        })
-        .catch(() => {
-          // Structured error already logged by handleFirestoreError.
+      const existingDemo = getDemoSession();
+      if (existingDemo) {
+        setDemoUser(existingDemo);
+        setProfile({
+          ownerId: existingDemo.id,
+          displayName: existingDemo.displayName,
+          email: existingDemo.email,
+          planTier: 'free',
+          photoUrl: '',
         });
+        setSavedTrips(getDemoTrips(existingDemo.id));
+      } else {
+        setDemoUser(null);
+        setProfile(null);
+        setSavedTrips([]);
+      }
     });
     return unsubscribe;
   }, [ensureProfile, fetchTripsForUser]);
@@ -303,6 +354,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const signInAsDemoGuest = useCallback(() => {
+    const guest = startJudgeDemoSession();
+    applyDemoSession(guest);
+  }, [applyDemoSession]);
+
+  const signInWithDemoEmail = useCallback(
+    async (email: string, password: string) => {
+      const next = await signInDemoAccount(email, password);
+      applyDemoSession(next);
+    },
+    [applyDemoSession]
+  );
+
+  const signUpWithDemoEmail = useCallback(
+    async (name: string, email: string, password: string) => {
+      const next = await registerDemoAccount(name, email, password);
+      applyDemoSession(next);
+    },
+    [applyDemoSession]
+  );
+
   const resendVerificationEmail = useCallback(async () => {
     if (!auth.currentUser) throw new Error('Please sign in first.');
     try {
@@ -313,16 +385,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOutUser = useCallback(async () => {
-    await signOut(auth);
+    clearDemoSession();
+    setDemoUser(null);
+    if (auth.currentUser) {
+      await signOut(auth);
+    } else {
+      setProfile(null);
+      setSavedTrips([]);
+    }
   }, []);
 
   const refreshTrips = useCallback(async () => {
+    if (demoUser && !user) {
+      setSavedTrips(getDemoTrips(demoUser.id));
+      return;
+    }
     if (!user || !user.emailVerified) return;
     await fetchTripsForUser(user.uid);
-  }, [user, fetchTripsForUser]);
+  }, [demoUser, user, fetchTripsForUser]);
 
   const saveTrip = useCallback(
     async (itinerary: ItineraryResponse): Promise<string> => {
+      if (demoUser && !user) {
+        const id = saveDemoTrip(demoUser.id, itinerary);
+        setSavedTrips(getDemoTrips(demoUser.id));
+        return id;
+      }
       if (!user) {
         openAuthModal('login');
         throw new Error('Sign in to save trips to your account.');
@@ -373,11 +461,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         handleFirestoreError(error, OperationType.CREATE, tripsPath);
       }
     },
-    [user, openAuthModal, ensureProfile, fetchTripsForUser]
+    [demoUser, user, openAuthModal, ensureProfile, fetchTripsForUser]
   );
 
   const deleteTrip = useCallback(
     async (tripId: string) => {
+      if (demoUser && !user) {
+        const updated = deleteDemoTrip(demoUser.id, tripId);
+        setSavedTrips(updated);
+        return;
+      }
       if (!user || !user.emailVerified) return;
       if (!BLUEPRINT_LIMITS.idPattern.test(tripId)) return;
       const tripPath = `users/${user.uid}/trips/${tripId}`;
@@ -388,7 +481,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         handleFirestoreError(error, OperationType.DELETE, tripPath);
       }
     },
-    [user]
+    [demoUser, user]
   );
 
   const getIdToken = useCallback(async () => {
@@ -401,6 +494,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       value={{
         authReady,
         user,
+        demoUser,
+        isDemo,
+        isAuthenticated,
         profile,
         savedTrips,
         tripsLoading,
@@ -411,6 +507,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         signInWithGoogle,
         signInWithEmail,
         signUpWithEmail,
+        signInAsDemoGuest,
+        signInWithDemoEmail,
+        signUpWithDemoEmail,
         resendVerificationEmail,
         signOutUser,
         saveTrip,

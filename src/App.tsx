@@ -34,7 +34,7 @@ const PRESET_SCENARIOS = [
 ];
 
 export default function App() {
-  const { user, profile, openAuthModal } = useAuth();
+  const { user, demoUser, isDemo, isAuthenticated, profile, openAuthModal } = useAuth();
   const [activeTab, setActiveTab] = useState<ActiveTab>('planner');
   const [query, setQuery] = useState(PRESET_SCENARIOS[0].query);
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -192,17 +192,20 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
-            {user ? (
+            {isAuthenticated ? (
               <button
                 type="button"
                 onClick={() => setActiveTab('account')}
                 className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span className="w-5 h-5 rounded-full bg-slate-900 text-white flex items-center justify-center text-[10px]">
-                  {(profile?.displayName || user.email || 'T').slice(0, 1).toUpperCase()}
+                  {(profile?.displayName || user?.email || demoUser?.email || 'T')
+                    .slice(0, 1)
+                    .toUpperCase()}
                 </span>
-                <span className="hidden sm:inline max-w-[110px] truncate">
+                <span className="hidden sm:inline max-w-[140px] truncate">
                   {profile?.displayName || 'Account'}
+                  {isDemo ? ' (Demo)' : ''}
                 </span>
               </button>
             ) : (
